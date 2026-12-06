@@ -4,6 +4,8 @@ A terminal UI for Git with the views and key bindings of
 [tig](https://jonas.github.io/tig/), plus:
 
 - `git worktree` view (`w`): list, switch, add, remove, lock, prune
+- live status: the status view follows working tree edits and shows the
+  diff of the most recently changed file
 - 8 built-in themes and user themes (`T` to pick)
 - one TOML config file: `~/.config/knot/knot.toml`
 
@@ -110,6 +112,10 @@ on-switch               = "main" # view opened after switching worktrees
 show-dirty              = true   # dirty flag in the worktree view; false skips the check
 dirty-check-concurrency = 4      # parallel dirty checks, at least 1
 open-command            = ["$SHELL"]  # argv run with cwd = worktree path (`o`)
+
+[watch]
+enabled  = true                  # live-reload status / stage / worktree diff; toggle with `o`
+interval = 1000                  # poll interval in milliseconds, 250 - 60000
 
 [git]
 binary   = "git"

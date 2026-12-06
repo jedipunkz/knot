@@ -9,6 +9,7 @@
 1. First-class `git worktree` support
 2. Themes (built-in + user-defined)
 3. A single TOML config file at `~/.config/knot/knot.toml`
+4. Live status: working tree changes are followed while knot is open (section 6.6)
 
 ## 2. Goals / Non-goals
 
@@ -121,7 +122,8 @@ type Env struct {
 - **View stack**: like tig, opening a view pushes it; `q` closes the top view (the child when split); `Q` quits. `Enter` on a commit opens a child view in a split (`[ui] split-direction` horizontal / vertical / auto, `split-ratio`). Pressing a view key for a list view that is already open (main, log, refs, status, stash, reflog, help, worktree, grep, pager) returns to it and closes the views above it.
 - **Loading**: every load runs in a goroutine with a `context.Context`; `z` cancels all loads. The main view streams `git log` output in batches of 500 commits so the first screen renders immediately; the log and diff views stream their text output through the same ingestion machinery in fixed line batches (the commit-header restyle of a diff runs once, on completion). Smaller text outputs (pager, blob, stage, status) render when their command finishes.
 - **Action dispatch**: keys map to named actions (`view-main`, `move-down`, `status-update`, ...). Resolution order: view-specific binding → generic binding. The focused view's `Do` gets the action first, then the app handles generic actions. Rendering uses roles, so theme changes and display toggles apply without reloading.
-- **Messages from views to the app**: `OpenMsg`, `StatusMsg`, `ConfirmMsg`, `PromptMsg`, `ReloadMsg` (reload refs and all open views after a git write), `CloseMsg`, `SwitchWorktreeMsg`, `PreviewThemeMsg`, `ExecMsg` (run a process with the terminal, then reload).
+- **Messages from views to the app**: `OpenMsg`, `StatusMsg`, `ConfirmMsg`, `PromptMsg`, `ReloadMsg` (reload refs and all open views after a git write), `CloseMsg`, `SwitchWorktreeMsg`, `PreviewThemeMsg`, `ExecMsg` (run a process with the terminal, then reload), `FollowMsg` (show a view as the split child of a given parent; used by the watcher, section 6.6).
+- **Optional view interfaces**: `CursorWatcher`, `Filterable`, `FilterStarter`, `InfoLine`, `Closer`, `LiveReloader` (`LiveReload(env, focus)`: reload for the watcher, section 6.6).
 
 ### 5.2 Git layer (`internal/git`)
 
@@ -140,6 +142,7 @@ type Env struct {
 | Grep | `git grep -n -z -I --no-color` (exit code 1 = no match) |
 | Tree / blob | `git ls-tree -z <rev>:<dir>`, `git cat-file -p <rev>:<path>`; worktree files are read from disk |
 | Worktrees | `git worktree list --porcelain -z`; subjects via `git log --no-walk=unsorted`; add / remove / lock / unlock / prune |
+| Watcher snapshot | `git status --porcelain=v2 -z --branch --untracked-files=all` + `lstat` of each listed path + mtime of `<git dir>/index` (section 6.6) |
 
 ## 6. Views and default keybindings (tig-compatible)
 
@@ -236,6 +239,25 @@ Verified against tig's default `tigrc`.
 | `v` | Show version |
 | `Ctrl-L` | Redraw |
 | **`T`** | New: open theme picker (live preview) |
+
+### 6.6 Live status (working tree watcher)
+
+While `[watch] enabled` (toggle: `watch` in the option menu `o`), knot polls the active worktree every `[watch] interval` milliseconds and live-reloads the views that follow working tree changes.
+
+Detection (`git.ReadSnapshot`): a hash of the `git status` output, the `lstat` mtime / size of every listed path (paths are checked to stay inside the worktree; symlinks are stamped, never followed) and the index mtime. The stamps catch edits that leave the status output unchanged (a modified file modified again); the index catches staging from outside knot; `branch.oid` in the status catches commits. Reads run with `GIT_OPTIONAL_LOCKS=0`, so polling never takes the index lock.
+
+| View | On a change |
+|---|---|
+| status | Reloads. When a file was added or modified, the cursor moves to the most recently modified one (worktree side preferred over the staged side) and its stage view opens as the split child; an existing child is replaced unless it already shows that file. Focus and maximization are kept (the status view stays focused when the child is first opened). When only the index changed or files went away, the selection is kept by path instead of by row |
+| stage | Reloads the file's diff, keeping cursor and scroll; closes like tig when nothing is left |
+| diff | Reloads worktree diffs (unstaged / staged); commit and stash diffs are not affected |
+
+Scheduling:
+
+- The next tick is scheduled when a snapshot finished, so slow `git status` runs never overlap. Errors (e.g. a concurrent git) are ignored until the next tick.
+- No snapshot is taken while no following view is open, while the TUI is suspended (`ExecMsg`), or for a location without a work tree.
+- The chain restarts with a fresh baseline, taken immediately (not after the first interval), on startup and after knot's own writes (`ReloadMsg`), after a suspended process, after a worktree switch and when the option is toggled, so knot's own staging (`u` repeatedly in the status view) never triggers a follow.
+- The status view is never opened by the watcher; following happens only while the status view is the top view or the parent of the top split child.
 
 ## 7. Feature: git worktree support
 
@@ -396,6 +418,10 @@ show-dirty              = true
 dirty-check-concurrency = 4
 open-command            = ["$SHELL"]  # argv; executed with cwd = worktree path
 
+[watch]
+enabled  = true                # working tree watcher (section 6.6)
+interval = 1000                # milliseconds, 250 - 60000
+
 [git]
 binary   = "git"
 log-args = []
@@ -453,6 +479,8 @@ Output modes: `status` shows the last output line in the status bar, `pager` ope
 - `internal/theme`: all built-ins resolve every role, color parsing, `extends`, cycles, unknown roles, path-like names.
 - `internal/keymap`: default keymap matches the tig tables in this issue, overrides, key name normalization.
 - `internal/view`: date / author formatting, diff line references, word highlighting, diffstat coloring, navigation and search.
+- `internal/git`: watcher snapshots (sum stable for an unchanged tree, changes for a re-modified file and for staging, most recently modified file wins).
+- `internal/app`: watcher (follow the changed file into the stage split, keep the child for the same file, index-only change keeps the selection by path, chain restart drops stale results).
 - `internal/app`: model-level tests that drive `Update` with key messages: worktree switch (stack reset, cursor on HEAD, status bar, `on-switch`, prunable refusal), split navigation, confirmation cancel / accept, checkout blocked for another worktree, user commands (placeholders, no re-expansion, pager output), prompt argument splitting.
 - CI (GitHub Actions): gofmt, `go vet`, staticcheck, `go test -race` on ubuntu-latest and macos-latest.
 - CI coverage gate (pull requests only): coverage profile from head and from the base commit (via `git worktree add`), per-package table posted as a sticky PR comment; the job fails when the total statements coverage drops more than 0.5 pp against base.
@@ -506,4 +534,5 @@ Open:
 | Key bar | Not in the draft | Curated key hints per view above the status bar; keys are resolved from the live keymap so rebinding is reflected; `[ui] keybar = false` hides it |
 | Diff header as raw `git show --format=fuller` text | Rebuilt as segmented theme-colored rows: commit, Refs (main-view ref decorations), Merge, Author, AuthorDate, Commit, CommitDate; labels in the `author-dim` / `date-dim` / `commit-id-dim` / `ref-dim` dark variants of their value's color, values in `commit-id` / author / `ref-*` / `date` roles | Consistent theming across views; issue #2 follow-up added the Refs row |
 | Fuzzy filter bar | Not in the draft; designed and implemented (issue #2) | fzf-style narrowing of the main view |
+| Live status (watcher) | Not in the draft | Designed and implemented as section 6.6; polling instead of fsnotify: no new dependency, no inotify watch limit or recursive watch setup, `.gitignore` handled by git, and `git status` is needed for the content anyway. No default key (tig compatibility); toggled from the option menu |
 | Worktree view opens with a focused filter bar | Not in the draft | Typing narrows the worktree list (path / branch / HEAD ID / subject); Enter / Ctrl-N / Down return to the list, which moves with the common navigation keys, and Ctrl-P on the first list row re-focuses the bar; the selected worktree's row is shown in the key bar area below the list (`view.InfoLine`) |
