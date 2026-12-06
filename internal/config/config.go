@@ -22,6 +22,7 @@ type Config struct {
 	Diff      Diff                         `toml:"diff"`
 	Blame     Blame                        `toml:"blame"`
 	Worktree  Worktree                     `toml:"worktree"`
+	Watch     Watch                        `toml:"watch"`
 	Git       Git                          `toml:"git"`
 	Keys      map[string]map[string]string `toml:"keys"`
 	Commands  []Command                    `toml:"commands"`
@@ -77,6 +78,12 @@ type Worktree struct {
 	ShowDirty             bool     `toml:"show-dirty"`
 	DirtyCheckConcurrency int      `toml:"dirty-check-concurrency"`
 	OpenCommand           []string `toml:"open-command"`
+}
+
+// Watch holds the working tree watcher options.
+type Watch struct {
+	Enabled  bool `toml:"enabled"`
+	Interval int  `toml:"interval"` // milliseconds between polls
 }
 
 // Git holds git invocation options.
@@ -145,6 +152,7 @@ func Default() *Config {
 		Diff:     Diff{Context: 3, Highlight: "line"},
 		Blame:    Blame{Columns: []string{"commit-id", "author", "date", "line-number"}},
 		Worktree: Worktree{OnSwitch: "main", ShowDirty: true, DirtyCheckConcurrency: 4, OpenCommand: []string{"$SHELL"}},
+		Watch:    Watch{Enabled: true, Interval: 1000},
 		Git:      Git{Binary: "git"},
 		Keys:     map[string]map[string]string{},
 		Confirm:  map[string]bool{},
@@ -311,6 +319,10 @@ func (v *validator) validate() {
 	if len(c.Worktree.OpenCommand) == 0 {
 		v.fail([]string{"worktree", "open-command"}, "worktree.open-command must not be empty")
 		c.Worktree.OpenCommand = d.Worktree.OpenCommand
+	}
+	if c.Watch.Interval < 250 || c.Watch.Interval > 60000 {
+		v.fail([]string{"watch", "interval"}, "watch.interval must be between 250 and 60000, got %d", c.Watch.Interval)
+		c.Watch.Interval = d.Watch.Interval
 	}
 	if c.Git.Binary == "" {
 		c.Git.Binary = d.Git.Binary

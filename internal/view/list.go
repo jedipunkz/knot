@@ -70,6 +70,13 @@ type InfoLine interface {
 	Info(env *Env) []Seg
 }
 
+// LiveReloader is implemented by views that follow working tree changes
+// while the watcher is on (section 6.6). focus is the most recently changed
+// file, "" when only the index changed or files went away.
+type LiveReloader interface {
+	LiveReload(env *Env, focus string) tea.Cmd
+}
+
 // Closer is implemented by views that need to act when closed.
 type Closer interface {
 	Closed(env *Env) tea.Cmd

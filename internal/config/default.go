@@ -47,6 +47,12 @@ show-dirty              = true
 dirty-check-concurrency = 4
 open-command            = ["$SHELL"]  # argv, run with cwd = worktree path
 
+# Poll the working tree and live-reload the status, stage and worktree diff
+# views; the status view follows the most recently changed file.
+[watch]
+enabled  = true
+interval = 1000                   # milliseconds, 250 - 60000
+
 [git]
 binary   = "git"
 log-args = []
