@@ -145,6 +145,7 @@ var options = []option{
 	{"file-filter", func(e *Env) string { return boolText(e.Opts.FileFilter) }, func(e *Env) { e.Opts.FileFilter = !e.Opts.FileFilter }},
 	{"title-overflow", func(e *Env) string { return boolText(e.Opts.TitleOverflow) }, func(e *Env) { e.Opts.TitleOverflow = !e.Opts.TitleOverflow }},
 	{"diff-context", func(e *Env) string { return strconv.Itoa(e.Opts.DiffContext) }, func(e *Env) { e.Opts.DiffContext = (e.Opts.DiffContext + 1) % 11 }},
+	{"watch", func(e *Env) string { return boolText(e.Opts.Watch) }, func(e *Env) { e.Opts.Watch = !e.Opts.Watch }},
 	{"split-direction", func(e *Env) string { return e.Cfg.UI.SplitDirection }, func(e *Env) {
 		e.Cfg.UI.SplitDirection = cycle(e.Cfg.UI.SplitDirection, "horizontal", "vertical", "auto")
 	}},
@@ -271,4 +272,8 @@ var (
 
 	_ CursorWatcher = (*ThemeView)(nil)
 	_ Closer        = (*ThemeView)(nil)
+
+	_ LiveReloader = (*StatusView)(nil)
+	_ LiveReloader = (*StageView)(nil)
+	_ LiveReloader = (*DiffView)(nil)
 )

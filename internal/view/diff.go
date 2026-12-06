@@ -87,6 +87,14 @@ func (v *DiffView) Load(env *Env) tea.Cmd {
 	return v.streamText(env, streamBatch, classifyDiff, v.args(env)...)
 }
 
+// LiveReload reloads worktree diffs; commit and stash diffs never change.
+func (v *DiffView) LiveReload(env *Env, focus string) tea.Cmd {
+	if !v.Worktree {
+		return nil
+	}
+	return v.Load(env)
+}
+
 func (v *DiffView) HandleMsg(env *Env, msg tea.Msg) tea.Cmd {
 	cmd, handled := v.handleChunk(env, msg, classifyDiff)
 	if !handled {

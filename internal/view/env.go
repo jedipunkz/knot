@@ -30,6 +30,7 @@ type Options struct {
 	FileFilter    bool
 	TitleOverflow bool
 	DiffContext   int
+	Watch         bool // working tree watcher
 }
 
 // NewOptions builds options from the configuration.
@@ -52,6 +53,7 @@ func NewOptions(cfg *config.Config) *Options {
 		FileFilter:    true,
 		TitleOverflow: cfg.UI.TitleOverflow > 0,
 		DiffContext:   cfg.Diff.Context,
+		Watch:         cfg.Watch.Enabled,
 	}
 }
 
@@ -157,6 +159,15 @@ type PromptMsg struct {
 
 // ReloadMsg reloads all open views (after the repository changed).
 type ReloadMsg struct{}
+
+// FollowMsg asks the app to show View as the split child of the view with
+// ParentID; the watcher uses it to open the changed file's diff. The app
+// ignores it when the parent is not the top view or the parent of the top
+// child.
+type FollowMsg struct {
+	ParentID int
+	View     View
+}
 
 // CloseMsg closes the view with the given id.
 type CloseMsg struct{ ID int }
