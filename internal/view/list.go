@@ -82,6 +82,7 @@ type Base struct {
 	Offset int
 	Col    int
 	Height int
+	Width  int
 	// PendingLine is a 1-based line requested at start-up (the +<number>
 	// option). Render applies it once the view has rows and clears it,
 	// because the first render of an empty view would otherwise clamp the
@@ -126,6 +127,17 @@ func (b *Base) Stop() {
 		b.cancel = nil
 	}
 	b.Loading = false
+}
+
+// background returns the context of work that continues after a load has
+// finished. Stop and the next load cancel it.
+func (b *Base) background() context.Context {
+	if b.cancel != nil {
+		b.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	b.cancel = cancel
+	return ctx
 }
 
 func (b *Base) finish(err error) {
@@ -315,15 +327,18 @@ func (b *Base) applyPendingLine(n int) {
 	b.PendingLine = 0
 }
 
+// lineNumberWidth is the width of the line numbers of n rows.
+func lineNumberWidth(n int) int { return len(fmt.Sprint(n)) }
+
 // Render draws rows of the view in a box of width×height.
 func Render(env *Env, v View, width, height int) string {
 	b := v.B()
-	b.Height = height
+	b.Height, b.Width = height, width
 	n := v.Len()
 	b.applyPendingLine(n)
 	b.Clamp(n)
 	th := env.Theme
-	numWidth := len(fmt.Sprint(n))
+	numWidth := lineNumberWidth(n)
 	var out strings.Builder
 	for row := 0; row < height; row++ {
 		i := b.Offset + row

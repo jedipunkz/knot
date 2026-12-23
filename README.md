@@ -51,6 +51,21 @@ In the main view, `Ctrl-P` on the first row opens the fuzzy filter.
 | `P` | prune (with a dry-run preview) |
 | `o` | open a shell in the worktree |
 
+## AI summary (macOS)
+
+On macOS 27 or newer with Apple Intelligence turned on, the diff view shows
+a short English summary of the change. It is written by the on-device Apple
+foundation model through the `fm` command that ships with macOS; the diff
+is not sent anywhere. Accept the terms of `fm` once:
+
+```sh
+sudo fm license
+```
+
+The model can be wrong: check the diff itself. Of a large diff it reads only
+a part, and the summary then starts with `(partial diff)`. Set `summary = "off"`
+in `[diff]` to turn it off. Other systems show no summary.
+
 ## Configuration
 
 knot reads the first file found and never writes it:
@@ -101,6 +116,7 @@ graph            = true
 context           = 3            # lines of context around hunks
 ignore-whitespace = false
 highlight         = "line"       # off | line | word
+summary           = "auto"       # auto | off; AI summary of the diff (macOS 27 or newer)
 
 [blame]
 columns = ["commit-id", "author", "date", "line-number"]

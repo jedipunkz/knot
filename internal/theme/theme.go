@@ -64,6 +64,10 @@ const (
 	DateDim     Role = "date-dim"
 	CommitIDDim Role = "commit-id-dim"
 	RefDim      Role = "ref-dim"
+
+	// Generated summary of the diff view and its label.
+	Summary    Role = "summary"
+	SummaryDim Role = "summary-dim"
 )
 
 // GraphColors is the number of graph lane roles (graph-1 .. graph-N).
@@ -75,7 +79,7 @@ func AllRoles() []Role {
 		RefHead, RefBranch, RefRemote, RefTag, RefStash, RefWorktree,
 		DiffAdd, DiffDel, DiffAddHL, DiffDelHL, DiffHunk, DiffHeader, DiffMeta, StatAdd, StatDel,
 		StatusStaged, StatusUnstaged, StatusUntracked, Section, SearchMatch, Prompt, Error, Warning,
-		Overflow, Directory, Marker, AuthorDim, DateDim, CommitIDDim, RefDim}
+		Overflow, Directory, Marker, AuthorDim, DateDim, CommitIDDim, RefDim, Summary, SummaryDim}
 	for i := 1; i <= GraphColors; i++ {
 		roles = append(roles, GraphRole(i-1))
 	}

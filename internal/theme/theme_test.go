@@ -96,7 +96,7 @@ func TestDimVariants(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cases := map[Role]Role{AuthorDim: Author, DateDim: Date, CommitIDDim: CommitID, RefDim: RefBranch}
+		cases := map[Role]Role{AuthorDim: Author, DateDim: Date, CommitIDDim: CommitID, RefDim: RefBranch, SummaryDim: Summary}
 		for dim, val := range cases {
 			valSpec := th.specs[val]
 			dimSpec := th.specs[dim]
