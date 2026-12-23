@@ -52,6 +52,9 @@ func fromPalette(p palette) map[Role]Spec {
 		DateDim:     {Fg: p.blue, Attrs: []string{"dim"}},
 		CommitIDDim: {Fg: p.magenta, Attrs: []string{"dim"}},
 		RefDim:      {Fg: p.cyan, Attrs: []string{"dim"}},
+
+		Summary:    {Fg: p.orange},
+		SummaryDim: {Fg: p.orange, Attrs: []string{"dim"}},
 	}
 	lanes := []string{p.blue, p.yellow, p.magenta, p.cyan, p.green, p.red}
 	for i, c := range lanes {

@@ -64,6 +64,7 @@ type Diff struct {
 	Context          int    `toml:"context"`
 	IgnoreWhitespace bool   `toml:"ignore-whitespace"`
 	Highlight        string `toml:"highlight"`
+	Summary          string `toml:"summary"`
 }
 
 // Blame holds blame view options.
@@ -142,7 +143,7 @@ func Default() *Config {
 			CommitIDLength: 7,
 			Graph:          true,
 		},
-		Diff:     Diff{Context: 3, Highlight: "line"},
+		Diff:     Diff{Context: 3, Highlight: "line", Summary: "auto"},
 		Blame:    Blame{Columns: []string{"commit-id", "author", "date", "line-number"}},
 		Worktree: Worktree{OnSwitch: "main", ShowDirty: true, DirtyCheckConcurrency: 4, OpenCommand: []string{"$SHELL"}},
 		Git:      Git{Binary: "git"},
@@ -296,6 +297,7 @@ func (v *validator) validate() {
 		c.Diff.Context = d.Diff.Context
 	}
 	v.enum([]string{"diff", "highlight"}, &c.Diff.Highlight, d.Diff.Highlight, "off", "line", "word")
+	v.enum([]string{"diff", "summary"}, &c.Diff.Summary, d.Diff.Summary, "auto", "off")
 	for _, col := range c.Blame.Columns {
 		if !oneOf(col, "commit-id", "author", "date", "line-number") {
 			v.fail([]string{"blame", "columns"}, "unknown blame column %q", col)

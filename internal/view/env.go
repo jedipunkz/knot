@@ -72,6 +72,9 @@ type Env struct {
 	Version  string
 	HomeDir  string
 	ThemeDir string
+
+	// Summarizer describes diffs in the diff view; nil = no summary.
+	Summarizer Summarizer
 }
 
 // Git returns a runner for the active worktree.
