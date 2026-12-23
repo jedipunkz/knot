@@ -30,6 +30,15 @@ type StatusView struct {
 	Base
 	st   *git.Status
 	rows []statusRow
+	live *liveReload // set while a watcher reload is in flight
+}
+
+// liveReload is what a watcher reload restores or follows once the new
+// status arrives.
+type liveReload struct {
+	gen           int    // load generation the reload belongs to
+	focus         string // changed file to select and open, "" for none
+	section, path string // selection before the reload
 }
 
 // NewStatus creates a status view.
@@ -54,6 +63,11 @@ func (v *StatusView) HandleMsg(env *Env, msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	v.finish(m.err)
+	live := v.live
+	v.live = nil
+	if live != nil && live.gen != m.gen {
+		live = nil // superseded by a regular load
+	}
 	st, _ := m.data.(*git.Status)
 	v.st = st
 	v.rows = nil
@@ -84,6 +98,9 @@ func (v *StatusView) HandleMsg(env *Env, msg tea.Msg) tea.Cmd {
 	add(secStaged, "Changes to be committed:", git.FileStatus.Staged)
 	add(secUnstaged, "Changes not staged for commit:", git.FileStatus.Unstaged)
 	add(secUntracked, "Untracked files:", func(f git.FileStatus) bool { return f.Kind == git.FileUntracked })
+	if live != nil {
+		return v.applyLive(live)
+	}
 	v.Clamp(len(v.rows))
 	if v.Cursor == 0 && len(v.rows) > 2 {
 		// Start on the first file like tig.
@@ -95,6 +112,60 @@ func (v *StatusView) HandleMsg(env *Env, msg tea.Msg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// LiveReload reloads the status for the watcher. The cursor then moves to
+// focus and its diff opens in the split; without focus the selected file
+// keeps its selection by path instead of by row number.
+func (v *StatusView) LiveReload(env *Env, focus string) tea.Cmd {
+	live := &liveReload{focus: focus}
+	if r := v.current(); r != nil && r.file != nil {
+		live.section, live.path = r.section, r.file.Path
+	}
+	cmd := v.Load(env)
+	if cmd != nil {
+		live.gen = v.gen
+		v.live = live
+	}
+	return cmd
+}
+
+// applyLive positions the cursor after a watcher reload.
+func (v *StatusView) applyLive(live *liveReload) tea.Cmd {
+	defer v.Clamp(len(v.rows))
+	if live.focus != "" {
+		// Prefer the worktree side: that is where an edit shows up.
+		i := v.find(func(r statusRow) bool { return r.section != secStaged && r.file.Path == live.focus })
+		if i < 0 {
+			i = v.find(func(r statusRow) bool { return r.file.Path == live.focus })
+		}
+		if i >= 0 {
+			v.Cursor = i
+			r := v.rows[i]
+			return Msg(FollowMsg{ParentID: v.ID, View: NewStage(r.file.Path, r.section)})
+		}
+	}
+	if live.path == "" {
+		return nil
+	}
+	i := v.find(func(r statusRow) bool { return r.section == live.section && r.file.Path == live.path })
+	if i < 0 {
+		i = v.find(func(r statusRow) bool { return r.file.Path == live.path })
+	}
+	if i >= 0 {
+		v.Cursor = i
+	}
+	return nil
+}
+
+// find returns the first file row matching ok, or -1.
+func (v *StatusView) find(ok func(statusRow) bool) int {
+	for i, r := range v.rows {
+		if r.file != nil && ok(r) {
+			return i
+		}
+	}
+	return -1
 }
 
 func (v *StatusView) Row(env *Env, i int) []Seg {
@@ -276,6 +347,10 @@ func (v *StageView) Load(env *Env) tea.Cmd {
 		return git.ParseFileDiff(text), nil
 	})
 }
+
+// LiveReload reloads the diff of the file; the cursor and scroll position
+// are kept.
+func (v *StageView) LiveReload(env *Env, focus string) tea.Cmd { return v.Load(env) }
 
 func (v *StageView) HandleMsg(env *Env, msg tea.Msg) tea.Cmd {
 	m, ok := msg.(loadedMsg)

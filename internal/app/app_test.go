@@ -72,6 +72,8 @@ func newModel(t *testing.T, dir string, cfg *config.Config, initial view.View) *
 		t.Fatal(err)
 	}
 	env := &view.Env{Repo: repo, Loc: loc, Cfg: cfg, Theme: th, Keys: keymap.Default(), Opts: view.NewOptions(cfg), Version: "test", HomeDir: home}
+	// Tests feed watcher messages by hand: drive would block on its ticks.
+	env.Opts.Watch = false
 	if err := env.ReloadRefs(context.Background()); err != nil {
 		t.Fatal(err)
 	}

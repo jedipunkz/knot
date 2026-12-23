@@ -61,6 +61,10 @@ type Model struct {
 	userCancels    map[int]context.CancelFunc // in-flight captured user commands
 	nextUserCmd    int
 	formUserCancel *userCancel // registration owned by the open confirm form
+
+	watchGen    int           // working tree watcher chain generation
+	watchSnap   *git.Snapshot // baseline of the watcher, nil until taken
+	watchPaused bool          // the TUI is suspended for a process
 }
 
 type execDoneMsg struct{ err error }
@@ -93,6 +97,7 @@ func (m *Model) Init() tea.Cmd {
 	if m.autoTheme {
 		cmds = append(cmds, tea.RequestBackgroundColor)
 	}
+	cmds = append(cmds, m.restartWatch())
 	return tea.Batch(cmds...)
 }
 
@@ -315,7 +320,13 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.prompt = &prompt{label: msg.Label, input: []rune(msg.Initial), onSubmit: msg.OnSubmit}
 		return m, nil
 	case view.ReloadMsg:
-		return m, m.reloadAll()
+		return m, tea.Batch(m.reloadAll(), m.restartWatch())
+	case view.FollowMsg:
+		return m, m.follow(msg)
+	case watchTickMsg:
+		return m, m.handleWatchTick(msg)
+	case watchMsg:
+		return m, m.handleWatch(msg)
 	case view.CloseMsg:
 		return m, m.closeID(msg.ID)
 	case view.SwitchWorktreeMsg:
@@ -326,12 +337,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case view.OptionChangedMsg:
 		return m, m.optionChanged(msg.Name)
 	case view.ExecMsg:
+		m.watchPaused = true
 		return m, tea.ExecProcess(msg.Cmd, func(err error) tea.Msg { return execDoneMsg{err: err} })
 	case execDoneMsg:
+		m.watchPaused = false
 		if msg.err != nil {
 			m.setStatus(msg.err.Error(), true)
 		}
-		return m, m.reloadAll()
+		return m, tea.Batch(m.reloadAll(), m.restartWatch())
 	case view.ViewMsg:
 		for _, e := range m.stack {
 			if e.v.B().ID == msg.ViewID() {
@@ -364,6 +377,9 @@ func (m *Model) reloadAll() tea.Cmd {
 }
 
 func (m *Model) optionChanged(name string) tea.Cmd {
+	if name == "watch" {
+		return m.restartWatch()
+	}
 	var cmds []tea.Cmd
 	for _, e := range m.stack {
 		switch e.v.Name() {
@@ -404,7 +420,7 @@ func (m *Model) switchWorktree(path string) tea.Cmd {
 		}
 		m.setStatus("Switched to worktree "+m.env.Abbrev(loc.TopLevel), false)
 	}
-	return m.push(m.switchView(m.env.Cfg.Worktree.OnSwitch), false)
+	return tea.Batch(m.push(m.switchView(m.env.Cfg.Worktree.OnSwitch), false), m.restartWatch())
 }
 
 // switchView creates the view opened after a worktree switch.
