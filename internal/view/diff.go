@@ -21,6 +21,8 @@ type DiffView struct {
 	// Stash shows a stash entry instead of a commit.
 	Stash string
 	Label string
+
+	summary diffSummary
 }
 
 // NewDiff shows a commit.
@@ -96,15 +98,32 @@ func (v *DiffView) LiveReload(env *Env, focus string) tea.Cmd {
 }
 
 func (v *DiffView) HandleMsg(env *Env, msg tea.Msg) tea.Cmd {
-	cmd, handled := v.handleChunk(env, msg, classifyDiff)
-	if !handled {
+	if m, ok := msg.(summaryMsg); ok {
+		v.handleSummary(m)
 		return nil
 	}
-	if v.Commit == "" {
+	m, ok := msg.(textChunkMsg)
+	if !ok {
+		return nil
+	}
+	if !v.stale(m.gen) && v.streamGen != m.gen {
+		v.summary = diffSummary{}
+		if env.Summarizer != nil && len(m.lines) > 0 {
+			m.lines = v.summary.reserve(m.lines)
+		}
+	}
+	cmd, _ := v.handleChunk(env, m, classifyDiff)
+	if !m.done || v.stale(m.gen) {
 		return cmd
 	}
-	if m, ok := msg.(textChunkMsg); ok && m.done && !v.stale(m.gen) {
+	if v.Commit != "" {
 		v.restyleCommitHeader(env)
+	}
+	if v.summary.rows > 0 {
+		if m.err == nil {
+			return v.summarize(env)
+		}
+		v.summary.set(theme.SummaryDim, "Stopped")
 	}
 	return cmd
 }
@@ -192,6 +211,9 @@ func (v *DiffView) restyleCommitHeader(env *Env) {
 			hf = headerField{theme.DiffMeta, theme.LineNumber}
 		}
 		add(field, hf.label, value, []Seg{{hf.value, value}})
+	}
+	if v.summary.rows > 0 {
+		v.summary.at += len(lines) - end
 	}
 	t.lines = append(lines, t.lines[end:]...)
 	t.roles = append(roles, t.roles[end:]...)

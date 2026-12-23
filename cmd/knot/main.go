@@ -19,6 +19,7 @@ import (
 	"github.com/jedipunkz/knot/internal/config"
 	"github.com/jedipunkz/knot/internal/git"
 	"github.com/jedipunkz/knot/internal/keymap"
+	"github.com/jedipunkz/knot/internal/summary"
 	"github.com/jedipunkz/knot/internal/theme"
 	"github.com/jedipunkz/knot/internal/view"
 )
@@ -261,6 +262,12 @@ func run() error {
 	env := &view.Env{
 		Repo: repo, Loc: loc, Cfg: cfg, Theme: th, Keys: km, Opts: view.NewOptions(cfg),
 		Version: buildVersion(), HomeDir: home, ThemeDir: themeDir,
+	}
+	if cfg.Diff.Summary == "auto" {
+		// Assign only a non-nil pointer: the views test the interface.
+		if s := summary.Detect(); s != nil {
+			env.Summarizer = s
+		}
 	}
 	if err := env.ReloadRefs(ctx); err != nil {
 		return err

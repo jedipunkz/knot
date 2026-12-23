@@ -37,6 +37,7 @@ graph            = true
 context           = 3
 ignore-whitespace = false
 highlight         = "line"        # off | line | word
+summary           = "auto"        # auto | off; AI summary of the diff (macOS 27 or newer)
 
 [blame]
 columns = ["commit-id", "author", "date", "line-number"]

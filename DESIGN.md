@@ -85,6 +85,7 @@ internal/git/        typed wrappers around the git CLI, streaming, parsers, patc
 internal/graph/      one-row-per-commit revision graph computed from parents (like tig)
 internal/keymap/     action registry, default tig keymap, user overrides, key name normalization
 internal/config/     knot.toml lookup, defaults, validation, commented default file
+internal/summary/    diff summaries with the on-device Apple foundation model (macOS fm command)
 internal/theme/      color roles, built-in themes, user theme loading with extends
 ```
 
@@ -115,6 +116,7 @@ type Env struct {
     Theme *theme.Theme
     Keys  *keymap.Keymap
     Opts  *Options         // runtime toggles (D, A, G, ~, F, W, X, %, $, #, diff context)
+    Summarizer Summarizer  // describes diffs in the diff view; nil = no summary
     // ...
 }
 ```
@@ -144,6 +146,16 @@ type Env struct {
 | Worktrees | `git worktree list --porcelain -z`; subjects via `git log --no-walk=unsorted`; add / remove / lock / unlock / prune |
 | Watcher snapshot | `git status --porcelain=v2 -z --branch --untracked-files=all` + `lstat` of each listed path + mtime of `<git dir>/index` (section 6.6) |
 
+### 5.3 Diff summary (`internal/summary`)
+
+On macOS 27 or newer the diff view shows a short English summary of the change, written by the on-device Apple foundation model.
+
+- **Command**: `/usr/bin/fm respond --model system --no-stream --greedy -i <instructions>`, the diff on stdin. The absolute path avoids unrelated `fm` programs in `$PATH`. FoundationModels has only a Swift API; `fm` keeps knot a cgo-free binary that is cross-compiled on Linux.
+- **Availability**: the summary is enabled when `[diff] summary = "auto"`, the system is macOS and `/usr/bin/fm` exists. Otherwise `Env.Summarizer` is nil and the diff view is unchanged. knot never runs `sudo fm license`; the summary rows tell the user to.
+- **Layout**: `AI Summary:` and 4 rows below the commit header (at the top for worktree and stash diffs). The rows are reserved with the first batch of the diff, so the lines below do not move when the text arrives. Longer text ends with `…`. Output without a patch gets no summary.
+- **Lifecycle**: starts 500 ms after the diff is loaded, one process at a time; moving to another commit, closing or reloading the view and `z` cancel it. Results are kept in memory by input, never on disk.
+- **Input**: diffstat and patch without the commit message, at most 9000 bytes for a context window of about 4096 tokens. A larger patch keeps the beginning of every file and the summary is marked `(partial diff)`; if the model still reports an overflow, knot retries with half the size.
+
 ## 6. Views and default keybindings (tig-compatible)
 
 ### 6.1 Views
@@ -151,7 +163,7 @@ type Env struct {
 | View | Key | Content |
 |---|---|---|
 | main | `m` | One line per commit: date, author, commit ID, graph, refs (branches/tags/remotes/worktrees), subject; "Unstaged changes" / "Staged changes" rows on top |
-| diff | `d` | Commit message, diffstat and patch; or working tree changes |
+| diff | `d` | AI summary (macOS, section 5.3), commit message, diffstat and patch; or working tree changes |
 | log | `l` | Full commit messages with diffstat per revision |
 | reflog | — (`knot reflog`) | Reflog entries |
 | tree | `t` | Directory listing at a revision; navigate into dirs / open blobs |
@@ -316,9 +328,9 @@ The switch only affects knot's internal context. knot cannot change the parent s
 Themes map **semantic color roles** to styles. Views never use raw colors.
 
 Roles:
-`default`, `cursor`, `title-focus`, `title-blur`, `status-bar`, `line-number`, `date`, `author`, `commit-id`, `graph-1`..`graph-6`, `ref-head`, `ref-branch`, `ref-remote`, `ref-tag`, `ref-stash`, `ref-worktree`, `diff-add`, `diff-del`, `diff-add-highlight`, `diff-del-highlight`, `diff-hunk`, `diff-header`, `diff-meta`, `stat-add`, `stat-del`, `status-staged`, `status-unstaged`, `status-untracked`, `section`, `search-match`, `prompt`, `error`, `warning`, `title-overflow`, `directory`, `marker`, `author-dim`, `date-dim`, `commit-id-dim`, `ref-dim`.
+`default`, `cursor`, `title-focus`, `title-blur`, `status-bar`, `line-number`, `date`, `author`, `commit-id`, `graph-1`..`graph-6`, `ref-head`, `ref-branch`, `ref-remote`, `ref-tag`, `ref-stash`, `ref-worktree`, `diff-add`, `diff-del`, `diff-add-highlight`, `diff-del-highlight`, `diff-hunk`, `diff-header`, `diff-meta`, `stat-add`, `stat-del`, `status-staged`, `status-unstaged`, `status-untracked`, `section`, `search-match`, `prompt`, `error`, `warning`, `title-overflow`, `directory`, `marker`, `author-dim`, `date-dim`, `commit-id-dim`, `ref-dim`, `summary`, `summary-dim`.
 
-The `*-dim` roles are the dark variants of a field's value color (value color + `dim` attribute by default); they are used for the field labels of the diff view header.
+The `*-dim` roles are the dark variants of a field's value color (value color + `dim` attribute by default); they are used for the field labels of the diff view header. `summary` and `summary-dim` are the text and the label of the diff summary.
 
 A style is:
 
@@ -408,6 +420,7 @@ graph            = true
 context           = 3
 ignore-whitespace = false
 highlight         = "line"       # off | line | word
+summary           = "auto"       # auto | off (section 5.3)
 
 [blame]
 columns = ["commit-id", "author", "date", "line-number"]
@@ -469,6 +482,7 @@ Output modes: `status` shows the last output line in the status bar, `pager` ope
 - Destructive built-in actions (discard changes, delete untracked file, delete branch, apply / pop / drop stash, cherry-pick, checkout, remove / prune worktree) confirm by default; confirmation can be disabled per action via `[confirm]`.
 - Branch deletion uses `git branch -d`, so unmerged branches are not deleted.
 - Paths read from the worktree (blob, stage) are checked to stay inside the worktree.
+- Diff summaries use the on-device model only (`--model system`), so diffs never leave the machine. A diff can contain text addressed to the model; the answer is therefore only displayed, never executed, and control and formatting characters are removed from it.
 - Config files are only read from the locations in 9.1; knot never reads repo-local config that can execute commands (unlike `.tigrc` in a repo).
 
 ## 10. Testing strategy
@@ -481,6 +495,7 @@ Output modes: `status` shows the last output line in the status bar, `pager` ope
 - `internal/view`: date / author formatting, diff line references, word highlighting, diffstat coloring, navigation and search.
 - `internal/git`: watcher snapshots (sum stable for an unchanged tree, changes for a re-modified file and for staging, most recently modified file wins).
 - `internal/app`: watcher (follow the changed file into the stage split, keep the child for the same file, index-only change keeps the selection by path, chain restart drops stale results).
+- `internal/summary`: input reduction (budget, fair share per file), and runs against a fake `fm` script (arguments, stdin, errors, cache, cancellation, overflow retry). The real model is not tested in CI.
 - `internal/app`: model-level tests that drive `Update` with key messages: worktree switch (stack reset, cursor on HEAD, status bar, `on-switch`, prunable refusal), split navigation, confirmation cancel / accept, checkout blocked for another worktree, user commands (placeholders, no re-expansion, pager output), prompt argument splitting.
 - CI (GitHub Actions): gofmt, `go vet`, staticcheck, `go test -race` on ubuntu-latest and macos-latest.
 - CI coverage gate (pull requests only): coverage profile from head and from the base commit (via `git worktree add`), per-package table posted as a sticky PR comment; the job fails when the total statements coverage drops more than 0.5 pp against base.
@@ -535,4 +550,5 @@ Open:
 | Diff header as raw `git show --format=fuller` text | Rebuilt as segmented theme-colored rows: commit, Refs (main-view ref decorations), Merge, Author, AuthorDate, Commit, CommitDate; labels in the `author-dim` / `date-dim` / `commit-id-dim` / `ref-dim` dark variants of their value's color, values in `commit-id` / author / `ref-*` / `date` roles | Consistent theming across views; issue #2 follow-up added the Refs row |
 | Fuzzy filter bar | Not in the draft; designed and implemented (issue #2) | fzf-style narrowing of the main view |
 | Live status (watcher) | Not in the draft | Designed and implemented as section 6.6; polling instead of fsnotify: no new dependency, no inotify watch limit or recursive watch setup, `.gitignore` handled by git, and `git status` is needed for the content anyway. No default key (tig compatibility); toggled from the option menu |
+| Diff summary | Not in the draft | Overview of a change without reading the patch (section 5.3) |
 | Worktree view opens with a focused filter bar | Not in the draft | Typing narrows the worktree list (path / branch / HEAD ID / subject); Enter / Ctrl-N / Down return to the list, which moves with the common navigation keys, and Ctrl-P on the first list row re-focuses the bar; the selected worktree's row is shown in the key bar area below the list (`view.InfoLine`) |

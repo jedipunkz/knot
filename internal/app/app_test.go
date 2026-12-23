@@ -64,7 +64,14 @@ func newModel(t *testing.T, dir string, cfg *config.Config, initial view.View) *
 		t.Fatal(err)
 	}
 	th, _ := theme.Load("", "default")
-	env := &view.Env{Repo: repo, Loc: loc, Cfg: cfg, Theme: th, Keys: keymap.Default(), Opts: view.NewOptions(cfg), Version: "test"}
+	// HomeDir pins Abbrev output to "~/...": the temp dir's random path
+	// must not leak into filter fields (it can contain any letter).
+	// EvalSymlinks matches git's resolved paths (/var -> /private/var).
+	home, err := filepath.EvalSymlinks(filepath.Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := &view.Env{Repo: repo, Loc: loc, Cfg: cfg, Theme: th, Keys: keymap.Default(), Opts: view.NewOptions(cfg), Version: "test", HomeDir: home}
 	// Tests feed watcher messages by hand: drive would block on its ticks.
 	env.Opts.Watch = false
 	if err := env.ReloadRefs(context.Background()); err != nil {
